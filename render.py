@@ -1,220 +1,287 @@
 #!/usr/bin/env python3
-"""Render the front page for Saturday 5 December 2026.
+"""Front-page style summary of the world news of 5 December 2026.
 
-A broadsheet-style summary of the day's world news, drawn with PIL
-from flat shapes and DejaVu fonts only. No network, no external
-images: every pixel is drawn here.
-
-Layout (1024x1024): masthead, one full-width lead story, then two
-rows of two stories. Each panel has a kicker + headline, a small
-flat illustration, and a short body line.
+Draws a single 1024x1024 newspaper page with PIL only: flat shapes,
+DejaVu fonts, no network access and no external image assets.
+Running the script writes entry.png next to this file, byte for byte
+the same on every run.
 """
+
+import math
 import os
+
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
-MARGIN = 30
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT_PATH = os.path.join(HERE, "entry.png")
 
-PAPER = (250, 246, 236)
-INK = (24, 24, 22)
-RED = (178, 34, 28)
-BLUE = (28, 64, 120)
-TEAL = (14, 110, 110)
-GOLD = (176, 124, 24)
-GREY = (96, 94, 88)
-PANEL = (255, 253, 247)
+W = 1024
+H = 1024
 
-SERIF_B = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SANS_B = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+PAPER = (247, 243, 233)
+CARD = (255, 254, 249)
+INK = (26, 26, 30)
+FAINT = (96, 94, 88)
+RULE = (52, 50, 46)
+CARD_EDGE = (203, 196, 178)
+RED = (176, 32, 30)
+SKY = (197, 220, 240)
+SEA = (64, 106, 158)
+GOLD = (206, 152, 32)
+COPPER = (178, 108, 48)
+
+FONT_DIR = "/usr/share/fonts/truetype/dejavu"
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
+def font(name, size):
+    return ImageFont.truetype(os.path.join(FONT_DIR, name), size)
 
 
-def text_wrapped(draw, text, fnt, x, y, max_w, fill, leading=None):
-    """Draw text wrapped to max_w; returns y after the last line."""
-    if leading is None:
-        leading = int(fnt.size * 1.18)
-    words = text.split()
-    lines, cur = [], ""
-    for word in words:
-        trial = (cur + " " + word).strip()
-        if draw.textlength(trial, font=fnt) <= max_w:
-            cur = trial
+def serif_bold(size):
+    return font("DejaVuSerif-Bold.ttf", size)
+
+
+def sans_bold(size):
+    return font("DejaVuSans-Bold.ttf", size)
+
+
+def sans(size):
+    return font("DejaVuSans.ttf", size)
+
+
+def wrap(draw, text, fnt, max_width):
+    """Split text into lines that each fit within max_width pixels."""
+    lines = []
+    current = ""
+    for word in text.split():
+        trial = word if not current else current + " " + word
+        if draw.textlength(trial, font=fnt) <= max_width:
+            current = trial
         else:
-            if cur:
-                lines.append(cur)
-            cur = word
-    if cur:
-        lines.append(cur)
-    for line in lines:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    return lines
+
+
+def centered(draw, cx, y, text, fnt, fill):
+    w = draw.textlength(text, font=fnt)
+    draw.text((cx - w / 2, y), text, font=fnt, fill=fill)
+
+
+def paragraph(draw, x, y, text, fnt, fill, max_width, leading):
+    for line in wrap(draw, text, fnt, max_width):
         draw.text((x, y), line, font=fnt, fill=fill)
         y += leading
     return y
 
 
-def panel(draw, x0, y0, x1, y1, accent):
-    draw.rounded_rectangle([x0, y0, x1, y1], radius=10,
-                           fill=PANEL, outline=INK, width=2)
-    draw.rectangle([x0, y0, x1, y0 + 8], fill=accent)
+# ---------------------------------------------------------------- icons
+
+def icon_coin(draw, box):
+    """Gold coin with a B, for the markets story."""
+    x0, y0, x1, y1 = box
+    draw.ellipse(box, fill=GOLD, outline=(150, 108, 20), width=3)
+    inner = (x0 + 9, y0 + 9, x1 - 9, y1 - 9)
+    draw.ellipse(inner, outline=(150, 108, 20), width=2)
+    centered(draw, (x0 + x1) / 2, y0 + 15, "B", sans_bold(44), (122, 84, 10))
 
 
-def kicker(draw, x, y, label, color=RED):
-    draw.text((x, y), label, font=font(SANS_B, 24), fill=color)
-    return y + 34
+def icon_plane_leaflets(draw, box):
+    """Little aeroplane scattering paper sheets, for the Cuba story."""
+    x0, y0, x1, y1 = box
+    draw.polygon([(x0 + 8, y0 + 28), (x0 + 58, y0 + 20), (x0 + 76, y0 + 31),
+                  (x0 + 56, y0 + 35), (x0 + 12, y0 + 36)], fill=INK)
+    draw.polygon([(x0 + 34, y0 + 25), (x0 + 48, y0 + 8), (x0 + 56, y0 + 8),
+                  (x0 + 49, y0 + 26)], fill=INK)
+    draw.polygon([(x0 + 12, y0 + 31), (x0 + 4, y0 + 16), (x0 + 14, y0 + 14),
+                  (x0 + 22, y0 + 29)], fill=INK)
+    for dx, dy, tilt in ((16, 52, 3), (42, 62, -3), (64, 50, 2)):
+        pts = [(x0 + dx, y0 + dy + tilt), (x0 + dx + 15, y0 + dy),
+               (x0 + dx + 17, y0 + dy + 11), (x0 + dx + 2, y0 + dy + 14)]
+        draw.polygon(pts, fill=(255, 255, 255), outline=INK)
 
 
-img = Image.new("RGB", (W, H), PAPER)
-d = ImageDraw.Draw(img)
-
-# ---- Masthead -------------------------------------------------------
-d.rectangle([MARGIN, 26, W - MARGIN, 28], fill=INK)
-d.text((W // 2, 40), "T H E   W O R L D   I N   O N E   D A Y",
-       font=font(SANS_B, 26), fill=GREY, anchor="ma")
-date_size = 60
-while (date_size > 40 and d.textlength(
-        "SATURDAY 5 DECEMBER 2026",
-        font=font(SERIF_B, date_size)) > W - 2 * MARGIN - 10):
-    date_size -= 2
-d.text((W // 2, 76), "SATURDAY 5 DECEMBER 2026",
-       font=font(SERIF_B, date_size), fill=INK, anchor="ma")
-d.rectangle([MARGIN, 152, W - MARGIN, 158], fill=RED)
-d.rectangle([MARGIN, 162, W - MARGIN, 164], fill=INK)
-
-# ---- Lead story: F-16 down near Hormuz ------------------------------
-LX0, LY0, LX1, LY1 = MARGIN, 178, W - MARGIN, 448
-panel(d, LX0, LY0, LX1, LY1, RED)
-# Illustration, left column: a jet diving over waves, a drone boat below.
-ix, iy = LX0 + 40, LY0 + 52
-d.polygon([(ix, iy + 30), (ix + 130, iy + 8), (ix + 170, iy + 26),
-           (ix + 130, iy + 44), (ix + 40, iy + 48)], fill=(90, 100, 110),
-          outline=INK)
-d.polygon([(ix + 120, iy + 8), (ix + 128, iy - 14), (ix + 142, iy + 10)],
-          fill=(90, 100, 110), outline=INK)
-d.polygon([(ix + 40, iy + 48), (ix + 70, iy + 62), (ix + 96, iy + 46)],
-          fill=(90, 100, 110), outline=INK)
-for wy in (iy + 96, iy + 116, iy + 136):
-    d.arc([ix - 10, wy - 12, ix + 60, wy + 12], start=200, end=340,
-          fill=BLUE, width=4)
-    d.arc([ix + 70, wy - 12, ix + 140, wy + 12], start=200, end=340,
-          fill=BLUE, width=4)
-    d.arc([ix + 150, wy - 12, ix + 220, wy + 12], start=200, end=340,
-          fill=BLUE, width=4)
-# Drone boat: small hull with a mast.
-d.rectangle([ix + 60, iy + 168, ix + 170, iy + 188], fill=TEAL,
-            outline=INK, width=2)
-d.line([ix + 115, iy + 168, ix + 115, iy + 138], fill=INK, width=3)
-d.ellipse([ix + 108, iy + 130, ix + 122, iy + 144], fill=RED)
-d.text((ix + 115, iy + 190), "DRONE BOAT RESCUE", font=font(SANS_B, 20),
-       fill=TEAL, anchor="ma")
-# Text, right column.
-tx = LX0 + 320
-y = kicker(d, tx, LY0 + 24, "THE GULF  •  WAR")
-d.text((tx, y), "F-16 DOWN IN", font=font(SERIF_B, 54), fill=INK)
-d.text((tx, y + 58), "THE GULF", font=font(SERIF_B, 54), fill=INK)
-text_wrapped(d, "US jet crashes near the Strait of Hormuz; pilot "
-             "rescued by a drone boat. Cause unclear.",
-             font(SANS, 26), tx, y + 130, LX1 - tx - 28, INK)
-
-# ---- Small panels ----------------------------------------------------
-half_w = (W - 2 * MARGIN - 20) // 2
-AX0, AX1 = MARGIN, MARGIN + half_w
-BX0, BX1 = MARGIN + half_w + 20, W - MARGIN
+def icon_mine_headframe(draw, box):
+    """Copper-mine headframe tower, for the Balochistan story."""
+    x0, y0, x1, y1 = box
+    base_y = y1 - 6
+    draw.line([(x0 + 14, base_y), (x0 + 34, y0 + 10)], fill=COPPER, width=5)
+    draw.line([(x0 + 70, base_y), (x0 + 50, y0 + 10)], fill=COPPER, width=5)
+    draw.line([(x0 + 22, base_y - 26), (x0 + 62, base_y - 26)],
+              fill=COPPER, width=4)
+    draw.line([(x0 + 28, base_y - 48), (x0 + 56, base_y - 48)],
+              fill=COPPER, width=4)
+    draw.line([(x0 + 34, y0 + 10), (x0 + 50, y0 + 10)], fill=COPPER, width=4)
+    draw.ellipse((x0 + 36, y0 + 2, x0 + 48, y0 + 14), outline=INK, width=3)
+    draw.line([(x0 + 8, base_y), (x1 - 8, base_y)], fill=INK, width=3)
+    draw.polygon([(x0 + 52, base_y), (x0 + 66, base_y - 14),
+                  (x0 + 80, base_y)], fill=(150, 128, 96))
 
 
-def small_panel(x0, y0, x1, y1, accent, kick, kick_color, head_lines,
-                body, art):
-    panel(d, x0, y0, x1, y1, accent)
-    y = kicker(d, x0 + 24, y0 + 18, kick, kick_color)
-    for line in head_lines:
-        d.text((x0 + 24, y), line, font=font(SERIF_B, 38), fill=INK)
-        y += 42
-    band_y = y + 6
-    art(x0 + 24, band_y)
-    text_wrapped(d, body, font(SANS, 24), x0 + 150, band_y,
-                 x1 - x0 - 174, INK)
+def icon_filing(draw, box):
+    """A report sheet stamped late, for the Nvidia story."""
+    x0, y0, x1, y1 = box
+    draw.rectangle((x0 + 8, y0 + 2, x1 - 8, y1 - 2), fill=(255, 255, 255),
+                   outline=INK, width=3)
+    for i in range(3):
+        ly = y0 + 17 + i * 12
+        draw.line([(x0 + 17, ly), (x1 - 17 - (i % 2) * 10, ly)],
+                  fill=FAINT, width=3)
+    draw.rounded_rectangle((x0 + 19, y1 - 31, x1 - 19, y1 - 11),
+                           radius=4, outline=RED, width=3)
+    centered(draw, (x0 + x1) / 2, y1 - 28, "LATE", sans_bold(14), RED)
 
 
-def art_coin(x, y):
-    d.ellipse([x + 8, y + 6, x + 72, y + 70], fill=GOLD, outline=INK,
-              width=2)
-    d.text((x + 40, y + 12), "B", font=font(SANS_B, 42), fill=INK,
-           anchor="ma")
-    d.line([(x + 84, y + 14), (x + 102, y + 40), (x + 118, y + 64)],
-           fill=RED, width=5)
-    d.polygon([(x + 118, y + 64), (x + 102, y + 64), (x + 118, y + 50)],
-              fill=RED)
+# ------------------------------------------------------- lead picture
+
+def lead_picture(draw, box):
+    """Jet going down over the sea; a crewless boat hurries to the pilot."""
+    x0, y0, x1, y1 = box
+    draw.rectangle(box, fill=SKY)
+    # sun, top right
+    draw.ellipse((x1 - 78, y0 + 18, x1 - 30, y0 + 66), fill=(244, 200, 84))
+    # distant headland on the horizon
+    horizon = y0 + 148
+    draw.polygon([(x0, horizon), (x0 + 90, horizon - 26), (x0 + 190, horizon),
+                  (x0, horizon)], fill=(140, 160, 150))
+    # sea
+    draw.rectangle((x0, horizon, x1, y1), fill=SEA)
+    for wy in range(horizon + 22, y1 - 8, 26):
+        for wx in range(x0 + 14, x1 - 40, 74):
+            draw.arc((wx, wy, wx + 34, wy + 12), 180, 360,
+                     fill=(214, 232, 246), width=2)
+    # stricken jet seen from above, nose tipping down to the right,
+    # drawn as a flat silhouette and rotated into its dive
+    plan = [(60, 0), (67, 26), (110, 72), (110, 83), (69, 68), (84, 100),
+            (84, 109), (63, 98), (57, 98), (36, 109), (36, 100), (51, 68),
+            (10, 83), (10, 72), (53, 26)]
+    cx = sum(p[0] for p in plan) / len(plan)
+    cy = sum(p[1] for p in plan) / len(plan)
+    ang = math.radians(38)
+    cos_a, sin_a = math.cos(ang), math.sin(ang)
+    jet = []
+    for px_, py_ in plan:
+        dx, dy = px_ - cx, py_ - cy
+        jet.append((x0 + 118 + dx * cos_a - dy * sin_a,
+                    y0 + 66 + dx * sin_a + dy * cos_a))
+    draw.polygon(jet, fill=(58, 62, 70))
+    for sx, sy, r in ((52, 30, 8), (36, 20, 11), (18, 10, 14)):
+        draw.ellipse((x0 + sx - r, y0 + sy - r, x0 + sx + r, y0 + sy + r),
+                     fill=(168, 168, 172))
+    # parachute with the pilot under it, right of the jet
+    px, py = x0 + 268, y0 + 52
+    draw.pieslice((px - 34, py - 20, px + 34, py + 26), 180, 360, fill=RED)
+    draw.line([(px - 30, py + 4), (px, py + 42)], fill=INK, width=2)
+    draw.line([(px + 30, py + 4), (px, py + 42)], fill=INK, width=2)
+    draw.ellipse((px - 5, py + 40, px + 5, py + 50), fill=INK)
+    draw.line([(px, py + 50), (px, py + 64)], fill=INK, width=3)
+    # unmanned rescue boat: hull, mast and antenna, nobody aboard
+    bx, by = x0 + 196, y1 - 58
+    draw.polygon([(bx, by), (bx + 118, by), (bx + 100, by + 24),
+                  (bx + 16, by + 24)], fill=(38, 44, 54))
+    draw.rectangle((bx + 44, by - 20, bx + 78, by), fill=(238, 240, 244),
+                   outline=INK, width=2)
+    draw.line([(bx + 92, by), (bx + 92, by - 30)], fill=INK, width=3)
+    draw.ellipse((bx + 88, by - 36, bx + 96, by - 28), outline=RED, width=2)
+    # wake behind the boat
+    draw.line([(bx - 34, by + 16), (bx + 2, by + 12)], fill=(214, 232, 246),
+              width=3)
+    draw.line([(bx - 26, by + 24), (bx + 4, by + 22)], fill=(214, 232, 246),
+              width=3)
+    draw.rectangle(box, outline=RULE, width=2)
 
 
-def art_plane(x, y):
-    # Small propeller plane trailing leaflets.
-    d.polygon([(x + 6, y + 34), (x + 96, y + 18), (x + 112, y + 30),
-               (x + 96, y + 44), (x + 30, y + 50)], fill=(200, 200, 190),
-              outline=INK)
-    d.polygon([(x + 56, y + 18), (x + 66, y - 6), (x + 78, y + 20)],
-              fill=(200, 200, 190), outline=INK)
-    d.line([x + 108, y + 18, x + 108, y + 44], fill=INK, width=3)
-    for i, (lx, ly) in enumerate([(x + 22, y + 62), (x + 48, y + 72),
-                                  (x + 76, y + 62)]):
-        d.rectangle([lx, ly, lx + 14, ly + 18], fill=(255, 255, 255),
-                    outline=GREY, width=1)
-        d.line([lx + 3, ly + 6, lx + 11, ly + 6], fill=GREY, width=2)
-        d.line([lx + 3, ly + 11, lx + 11, ly + 11], fill=GREY, width=2)
+# ------------------------------------------------------------- layout
+
+def masthead(draw):
+    draw.line([(36, 30), (988, 30)], fill=RULE, width=2)
+    centered(draw, 512, 44, "THE WORLD IN ONE PAGE", serif_bold(58), INK)
+    draw.line([(36, 122), (988, 122)], fill=RULE, width=5)
+    draw.line([(36, 132), (988, 132)], fill=RULE, width=2)
+    f = sans_bold(19)
+    draw.text((36, 142), "5 DECEMBER 2026", font=f, fill=RED)
+    right = "FIVE STORIES FROM AROUND THE GLOBE"
+    draw.text((988 - draw.textlength(right, font=f), 142), right,
+              font=f, fill=INK)
+    draw.line([(36, 172), (988, 172)], fill=RULE, width=2)
 
 
-def art_mine(x, y):
-    # Mine headframe over a shaft, with a barrier.
-    d.line([x + 20, y + 4, x + 44, y + 58], fill=INK, width=5)
-    d.line([x + 78, y + 4, x + 54, y + 58], fill=INK, width=5)
-    d.line([x + 14, y + 18, x + 84, y + 18], fill=INK, width=4)
-    d.line([x + 10, y + 36, x + 88, y + 36], fill=INK, width=4)
-    d.rectangle([x + 8, y + 58, x + 90, y + 68], fill=(60, 50, 40))
-    for bx in (x + 6, x + 30, x + 54, x + 78):
-        d.rectangle([bx, y + 72, bx + 12, y + 84], fill=RED, outline=INK,
-                    width=1)
+def story_card(draw, box, kicker, headline, body, icon=None):
+    x0, y0, x1, y1 = box
+    draw.rectangle(box, fill=CARD, outline=CARD_EDGE, width=2)
+    draw.rectangle((x0, y0, x0 + 8, y1), fill=RED)
+    tx = x0 + 26
+    draw.text((tx, y0 + 16), kicker, font=sans_bold(16), fill=RED)
+    text_right = x1 - 18
+    if icon is not None:
+        icon(draw, (x1 - 108, y0 + 44, x1 - 24, y0 + 128))
+        text_right = x1 - 122
+    y = paragraph(draw, tx, y0 + 44, headline, sans_bold(27), INK,
+                  text_right - tx, 34)
+    paragraph(draw, tx, y + 8, body, sans(19), (58, 58, 62),
+              x1 - 18 - tx, 26)
 
 
-def art_chip(x, y):
-    # A chip on a stamped document.
-    d.rectangle([x + 6, y + 4, x + 82, y + 74], fill=(255, 255, 255),
-                outline=INK, width=2)
-    for j in range(3):
-        d.line([x + 16, y + 18 + j * 14, x + 72, y + 18 + j * 14],
-               fill=(150, 148, 140), width=3)
-    d.rectangle([x + 86, y + 32, x + 114, y + 60], fill=INK)
-    d.rectangle([x + 92, y + 38, x + 108, y + 54], fill=TEAL)
+def build():
+    img = Image.new("RGB", (W, H), PAPER)
+    draw = ImageDraw.Draw(img)
+
+    masthead(draw)
+
+    # Lead story: the Hormuz rescue, picture on the left, words on the right.
+    draw.rectangle((36, 188, 988, 452), fill=CARD, outline=CARD_EDGE, width=2)
+    lead_picture(draw, (52, 204, 372, 436))
+    lx = 396
+    draw.text((lx, 208), "MIDDLE EAST  -  STRAIT OF HORMUZ",
+              font=sans_bold(17), fill=RED)
+    y = paragraph(draw, lx, 238,
+                  "F-16 Down at Hormuz - Drone Boat Saves the Pilot",
+                  serif_bold(37), INK, 988 - 18 - lx, 45)
+    paragraph(draw, lx, y + 10,
+              "A U.S. Air Force F-16 went down near the Strait of Hormuz. "
+              "The pilot ejected safely and was picked up from the water "
+              "by an unmanned rescue boat - a drone vessel with no crew "
+              "aboard reached him first.",
+              sans(20), (58, 58, 62), 988 - 18 - lx, 28)
+
+    # Four more stories in a two-by-two grid.
+    story_card(
+        draw, (36, 468, 500, 716), "MARKETS  -  CRYPTOCURRENCY",
+        "Bitcoin Slumps Under $50,000, Near $43,000",
+        "The slide deepened as investors feared new AI tools could one "
+        "day crack the encryption that secures the currency.",
+        icon=icon_coin)
+    story_card(
+        draw, (524, 468, 988, 716), "CUBA  -  HAVANA",
+        "Leaflets for Democracy Rain Over Havana",
+        "A small plane crossed the capital dropping pro-democracy "
+        "leaflets, which fluttered down over the streets of Havana.",
+        icon=icon_plane_leaflets)
+    story_card(
+        draw, (36, 732, 500, 972), "PAKISTAN  -  BALOCHISTAN",
+        "Hostages Seized at Reko Diq Copper Mine",
+        "Militants stormed Barrick's Reko Diq copper mine in "
+        "Balochistan and took foreign workers hostage.",
+        icon=icon_mine_headframe)
+    story_card(
+        draw, (524, 732, 988, 972), "TECHNOLOGY  -  NVIDIA",
+        "Nvidia Misses 10-Q Deadline, Admits Weak Controls",
+        "The chip maker failed to file its quarterly 10-Q report on "
+        "time and admitted material weaknesses in its financial "
+        "controls.",
+        icon=icon_filing)
+
+    draw.line([(36, 986), (988, 986)], fill=RULE, width=2)
+    centered(draw, 512, 994,
+             "All five stories were first reported on 5 December 2026.",
+             sans(16), FAINT)
+
+    img.save(OUT_PATH, format="PNG")
+    return OUT_PATH
 
 
-# Middle row.
-small_panel(AX0, 456, AX1, 696, GOLD, "MARKETS  •  CRYPTO", GOLD,
-            ["BITCOIN BELOW", "$50,000"],
-            "Slides to about $43,000 on AI encryption fears.",
-            art_coin)
-small_panel(BX0, 456, BX1, 696, BLUE, "THE AMERICAS  •  CUBA", BLUE,
-            ["LEAFLETS OVER", "HAVANA"],
-            "Small plane drops flyers over Havana; Cuba calls "
-            "it an airspace violation.",
-            art_plane)
-
-# Bottom row.
-small_panel(AX0, 712, AX1, 952, RED, "ASIA  •  PAKISTAN", RED,
-            ["HOSTAGES AT", "REKO DIQ"],
-            "Militants storm Barrick's mine in Balochistan, "
-            "seize foreign workers.",
-            art_mine)
-small_panel(BX0, 712, BX1, 952, TEAL, "TECH  •  BUSINESS", TEAL,
-            ["NVIDIA MISSES", "ITS 10-Q"],
-            "Delays quarterly filing, admits 'material "
-            "weaknesses' in controls.",
-            art_chip)
-
-# ---- Footer -----------------------------------------------------------
-d.rectangle([MARGIN, 966, W - MARGIN, 968], fill=INK)
-d.text((W // 2, 976), "SATURDAY 5 DECEMBER 2026  •  THE WORLD IN ONE DAY",
-       font=font(SANS_B, 20), fill=GREY, anchor="ma")
-
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "entry.png")
-img.save(out, "PNG", optimize=True)
-print("wrote", out, os.path.getsize(out), "bytes")
+if __name__ == "__main__":
+    print(build())
